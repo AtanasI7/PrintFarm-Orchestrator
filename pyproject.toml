@@ -1,0 +1,16 @@
+[project]
+name = "printfarm-orchestrator"
+version = "0.1.0"
+description = "Backend that dispatches print jobs to a farm of simulated 3D printers."
+requires-python = ">=3.13"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+# E/F: classic errors, I: import order, UP: modern Python syntax, B: common bugs
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
