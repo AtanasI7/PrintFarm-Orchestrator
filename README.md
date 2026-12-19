@@ -7,21 +7,72 @@ and tracks their state and telemetry.
 
 > Work in progress. See the project plan for the stages.
 
-## Run tests locally (without Docker)
+## Services
+
+| Service    | What it does                               | URL / port                     |
+|------------|--------------------------------------------|--------------------------------|
+| `api`      | FastAPI application                        | http://localhost:8000/docs     |
+| `postgres` | SQL database: printers and print jobs      | `localhost:5432`               |
+| `mongo`    | NoSQL database: printer telemetry          | `localhost:27017`              |
+| `rabbitmq` | Message broker between dispatcher and printers | http://localhost:15672 (UI) |
+
+## Run with Docker (recommended)
+
+Requires Docker Desktop to be running.
+
+1. Create your local `.env` file (only the first time):
+
+   ```powershell
+   copy .env.example .env
+   ```
+
+2. Build and start everything in the background:
+
+   ```powershell
+   docker compose up --build -d
+   ```
+
+3. Check that all services are running. `postgres`, `mongo` and `rabbitmq` should be `healthy`:
+
+   ```powershell
+   docker compose ps
+   ```
+
+4. Open:
+   - http://localhost:8000/health: should return `{"status":"ok"}`
+   - http://localhost:8000/docs: Swagger UI
+   - http://localhost:15672: RabbitMQ UI (user and password from `.env`)
+
+### Useful commands
+
+| Command | What it does |
+|---|---|
+| `docker compose up --build -d` | Start everything (rebuilds the API image after code changes) |
+| `docker compose ps` | Show the status of the services |
+| `docker compose logs -f api` | Follow the logs of one service (`Ctrl+C` to exit) |
+| `docker compose down` | Stop everything. Data in the databases is kept |
+| `docker compose down -v` | Stop everything **and delete all data** (volumes) |
+
+## Local development (without Docker for the API)
+
+Used for running tests and linting, and for editor autocompletion.
 
 ```powershell
 py -3.13 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements-dev.txt
+```
 
+Run the checks (the same ones CI runs on GitHub):
+
+```powershell
 ruff check .
+ruff format --check .
 pytest
 ```
 
-## Run the API locally
+Run only the API on your machine (the databases can still run in Docker):
 
 ```powershell
 uvicorn app.main:app --reload
 ```
-
-Open http://localhost:8000/docs for the Swagger UI and http://localhost:8000/health for the health check.
