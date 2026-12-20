@@ -93,9 +93,11 @@ py -3.13 -m venv .venv
 pip install -r requirements-dev.txt
 ```
 
-Run the checks (the same ones CI runs on GitHub):
+Run the checks (the same ones CI runs on GitHub). The tests need PostgreSQL, so start it first.
+They use a separate database, `printfarm_test`, and never touch your data:
 
 ```powershell
+docker compose up -d postgres
 ruff check .
 ruff format --check .
 pytest
