@@ -108,3 +108,8 @@ Run only the API on your machine (the databases can still run in Docker):
 ```powershell
 uvicorn app.main:app --reload
 ```
+
+## Built with AI assistance
+
+This project was built with the help of Claude Code. Claude wrote most of the code.
+I set the goals and reviewed every step before it was committed.
