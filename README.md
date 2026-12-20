@@ -38,7 +38,13 @@ Requires Docker Desktop to be running.
    docker compose ps
    ```
 
-4. Open:
+4. Create the database tables (the first time, and after every new migration):
+
+   ```powershell
+   docker compose exec api alembic upgrade head
+   ```
+
+5. Open:
    - http://localhost:8000/health: should return `{"status":"ok"}`
    - http://localhost:8000/docs: Swagger UI
    - http://localhost:15672: RabbitMQ UI (user and password from `.env`)
@@ -67,6 +73,16 @@ docker compose down -v --rmi all
 
 After this, you can delete the project folder.
 
+## Database migrations (Alembic)
+
+| Command | What it does | In Django |
+|---|---|---|
+| `alembic revision --autogenerate -m "message"` | Create a migration from changes in the models | `makemigrations` |
+| `alembic upgrade head` | Apply all new migrations | `migrate` |
+| `alembic downgrade -1` | Undo the last migration (**dropped tables lose their data**) | `migrate <app> <previous>` |
+
+Run them in the activated `.venv`, with `postgres` running in Docker.
+
 ## Local development (without Docker for the API)
 
 Used for running tests and linting, and for editor autocompletion.
@@ -77,9 +93,11 @@ py -3.13 -m venv .venv
 pip install -r requirements-dev.txt
 ```
 
-Run the checks (the same ones CI runs on GitHub):
+Run the checks (the same ones CI runs on GitHub). The tests need PostgreSQL, so start it first.
+They use a separate database, `printfarm_test`, and never touch your data:
 
 ```powershell
+docker compose up -d postgres
 ruff check .
 ruff format --check .
 pytest
