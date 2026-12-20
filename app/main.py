@@ -4,10 +4,13 @@ from fastapi import Depends, FastAPI
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api import print_jobs, printers
 from app.config import settings
 from app.db.postgres import get_session
 
 app = FastAPI(title=settings.app_name)
+app.include_router(printers.router)
+app.include_router(print_jobs.router)
 
 
 @app.get("/health")

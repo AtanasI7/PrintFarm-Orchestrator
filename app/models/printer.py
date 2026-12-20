@@ -26,4 +26,6 @@ class Printer(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     # Not a column: gives access to the printer's jobs, like related_name in Django.
-    jobs: Mapped[list["PrintJob"]] = relationship(back_populates="printer")
+    # passive_deletes="all": deleting a printer does not touch its jobs, so PostgreSQL
+    # refuses the delete if there are any (like on_delete=PROTECT).
+    jobs: Mapped[list["PrintJob"]] = relationship(back_populates="printer", passive_deletes="all")
