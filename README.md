@@ -53,6 +53,20 @@ Requires Docker Desktop to be running.
 | `docker compose down` | Stop everything. Data in the databases is kept |
 | `docker compose down -v` | Stop everything **and delete all data** (volumes) |
 
+### Remove everything (uninstall)
+
+To delete everything this project created in Docker (containers, network, volumes with all data, and the images), run in the project folder:
+
+```powershell
+docker compose down -v --rmi all
+```
+
+- `down` stops and removes the containers and the network
+- `-v` removes the volumes (**all database data is lost**)
+- `--rmi all` removes the images: the API image and the `postgres`, `mongo` and `rabbitmq` images
+
+After this, you can delete the project folder.
+
 ## Local development (without Docker for the API)
 
 Used for running tests and linting, and for editor autocompletion.
