@@ -1,10 +1,17 @@
 """One dispatch round: load from the database, decide with assign_jobs, save the result."""
 
+from dataclasses import dataclass
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import JobStatus, Printer, PrinterStatus, PrintJob
-from app.services.dispatcher import Assignment, assign_jobs
+from app.services.dispatcher import (
+    Assignment,
+    UnassignedJob,
+    assign_jobs,
+    explain_unassigned,
+)
 
 # Any number works, it only has to be the same for every round.
 DISPATCH_LOCK_ID = 1
@@ -13,13 +20,20 @@ DISPATCH_LOCK_ID = 1
 ACTIVE_STATUSES = (JobStatus.ASSIGNED, JobStatus.PRINTING)
 
 
-async def run_dispatch_round(session: AsyncSession) -> list[Assignment]:
+@dataclass(frozen=True)
+class DispatchResult:
+    message: str
+    assigned: list[Assignment]
+    unassigned: list[UnassignedJob]
+
+
+async def run_dispatch_round(session: AsyncSession) -> DispatchResult:
     # Only one round at a time: a second one waits here until the first one commits.
     # Otherwise two rounds could give two jobs to the same printer.
     await session.execute(select(func.pg_advisory_xact_lock(DISPATCH_LOCK_ID)))
 
     # with_for_update: nobody else can change these rows until we commit.
-    printers = await session.scalars(
+    result = await session.scalars(
         select(Printer)
         .where(
             Printer.status == PrinterStatus.IDLE,
@@ -27,16 +41,31 @@ async def run_dispatch_round(session: AsyncSession) -> list[Assignment]:
         )
         .with_for_update()
     )
+    free_printers = result.all()
     queued_jobs = await session.scalars(
         select(PrintJob).where(PrintJob.status == JobStatus.QUEUED).with_for_update()
     )
     jobs_by_id = {job.id: job for job in queued_jobs}
 
-    assignments = assign_jobs(jobs_by_id.values(), printers)
+    assignments = assign_jobs(jobs_by_id.values(), free_printers)
     for assignment in assignments:
         job = jobs_by_id[assignment.job_id]
         job.status = JobStatus.ASSIGNED
         job.printer_id = assignment.printer_id
 
+    all_printers = (await session.scalars(select(Printer))).all()
     await session.commit()
-    return assignments
+
+    # The rest only prepares the answer for the user.
+    taken_ids = {assignment.printer_id for assignment in assignments}
+    still_free = [printer for printer in free_printers if printer.id not in taken_ids]
+    unassigned = [
+        UnassignedJob(job.id, explain_unassigned(job, all_printers, still_free))
+        for job in jobs_by_id.values()
+        if job.status == JobStatus.QUEUED
+    ]
+    if jobs_by_id:
+        message = f"Assigned {len(assignments)} of {len(jobs_by_id)} queued jobs"
+    else:
+        message = "There are no queued jobs to dispatch"
+    return DispatchResult(message, assignments, unassigned)

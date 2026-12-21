@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from app.models import JobStatus, Material, Printer, PrinterStatus, PrintJob
-from app.services.dispatcher import Assignment, assign_jobs
+from app.services.dispatcher import Assignment, assign_jobs, explain_unassigned
 
 START = datetime(2026, 1, 1, tzinfo=UTC)
 
@@ -115,3 +115,28 @@ def test_each_printer_gets_at_most_one_job():
         Assignment(job_id=1, printer_id=1),
         Assignment(job_id=2, printer_id=2),
     ]
+
+
+@pytest.mark.parametrize(
+    ("all_printers", "free_printers", "reason"),
+    [
+        ([], [], "There is no printer with PLA"),
+        (
+            [make_printer(1, Material.ABS)],
+            [make_printer(1, Material.ABS)],
+            "There is no printer with PLA",
+        ),
+        (
+            [make_printer(1), make_printer(2, Material.ABS)],
+            [make_printer(2, Material.ABS)],
+            "All printers with PLA are busy or not available",
+        ),
+        (
+            [make_printer(1, filament=10)],
+            [make_printer(1, filament=10)],
+            "No free printer has enough PLA (the job needs 50 g)",
+        ),
+    ],
+)
+def test_reason_for_unassigned_job(all_printers, free_printers, reason):
+    assert explain_unassigned(make_job(1), all_printers, free_printers) == reason

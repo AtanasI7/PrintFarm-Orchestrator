@@ -3,13 +3,12 @@
 from fastapi import APIRouter
 
 from app.api.params import SessionDep
-from app.services.dispatch_round import run_dispatch_round
-from app.services.dispatcher import Assignment
+from app.services.dispatch_round import DispatchResult, run_dispatch_round
 
 router = APIRouter(prefix="/dispatch", tags=["dispatch"])
 
 
 @router.post("")
-async def dispatch(session: SessionDep) -> list[Assignment]:
-    """Give waiting jobs to free printers. Returns only the new assignments."""
+async def dispatch(session: SessionDep) -> DispatchResult:
+    """Give queued jobs to free printers, and explain why the others have to wait."""
     return await run_dispatch_round(session)

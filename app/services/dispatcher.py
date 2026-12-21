@@ -1,7 +1,7 @@
 """Decides which job goes to which printer.
 
-This is a pure function: it only reads its arguments and returns a result.
-It does not touch the database, so it is easy to test and to reason about.
+The functions here are pure: they only read their arguments and return a result.
+They do not touch the database, so they are easy to test and to reason about.
 """
 
 from collections.abc import Iterable
@@ -14,6 +14,12 @@ from app.models import JobStatus, Printer, PrinterStatus, PrintJob
 class Assignment:
     job_id: int
     printer_id: int
+
+
+@dataclass(frozen=True)
+class UnassignedJob:
+    job_id: int
+    reason: str
 
 
 def can_print(printer: Printer, job: PrintJob) -> bool:
@@ -42,3 +48,14 @@ def assign_jobs(jobs: Iterable[PrintJob], printers: Iterable[Printer]) -> list[A
         assignments.append(Assignment(job_id=job.id, printer_id=printer.id))
 
     return assignments
+
+
+def explain_unassigned(
+    job: PrintJob, all_printers: Iterable[Printer], free_printers: Iterable[Printer]
+) -> str:
+    """Say why a job got no printer. free_printers: those still without a job after the round."""
+    if not any(printer.material == job.material for printer in all_printers):
+        return f"There is no printer with {job.material}"
+    if not any(printer.material == job.material for printer in free_printers):
+        return f"All printers with {job.material} are busy or not available"
+    return f"No free printer has enough {job.material} (the job needs {job.filament_g} g)"
