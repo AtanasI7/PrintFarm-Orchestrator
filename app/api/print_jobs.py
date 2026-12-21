@@ -14,8 +14,8 @@ from app.schemas import PrintJobCreate, PrintJobRead
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 
-async def get_job_or_404(session: AsyncSession, job_id: int) -> PrintJob:
-    job = await session.get(PrintJob, job_id)
+async def get_job_or_404(session: AsyncSession, job_id: int, lock: bool = False) -> PrintJob:
+    job = await session.get(PrintJob, job_id, with_for_update=lock)
     if job is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Job not found")
     return job
@@ -51,7 +51,8 @@ async def get_job(job_id: IdPath, session: SessionDep) -> PrintJob:
 @router.post("/{job_id}/cancel", response_model=PrintJobRead)
 async def cancel_job(job_id: IdPath, session: SessionDep) -> PrintJob:
     """Cancel a job that is still waiting. The job stays in the database as history."""
-    job = await get_job_or_404(session, job_id)
+    # lock: the dispatcher cannot assign this job while we are cancelling it.
+    job = await get_job_or_404(session, job_id, lock=True)
     if job.status != JobStatus.QUEUED:
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"Only queued jobs can be cancelled, this one is {job.status}"
