@@ -109,6 +109,18 @@ Run only the API on your machine (the databases can still run in Docker):
 uvicorn app.main:app --reload
 ```
 
+## Run the simulated printers
+
+The simulator is a separate program that plays the printers. Give it the ids of the printers,
+in the activated `.venv`, with `rabbitmq` running in Docker:
+
+```powershell
+python -m simulator 1 2 3
+```
+
+Each printer takes jobs from its own queue (`printer.1`, `printer.2`, ...) and "prints" them:
+one minute of the job takes one second. Press `Ctrl+C` to stop; an unfinished job goes back to its queue.
+
 ## Built with AI assistance
 
 This project was built with the help of Claude Code. Claude wrote most of the code.
