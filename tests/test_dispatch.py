@@ -25,6 +25,8 @@ def test_dispatch_saves_the_assignment(client):
     job = client.get("/jobs/1").json()
     assert job["status"] == "assigned"
     assert job["printer_id"] == 1
+    assert job["assigned_at"] is not None
+    assert job["started_at"] is None  # assigned, but not printing yet
 
 
 def test_dispatch_without_jobs_says_so(client):
@@ -47,7 +49,9 @@ def test_job_without_suitable_printer_stays_queued(client):
         "assigned": [],
         "unassigned": [{"job_id": 1, "reason": "There is no printer with ABS"}],
     }
-    assert client.get("/jobs/1").json()["status"] == "queued"
+    job = client.get("/jobs/1").json()
+    assert job["status"] == "queued"
+    assert job["assigned_at"] is None
 
 
 def test_printer_gets_next_job_only_after_the_first_is_done(client):
