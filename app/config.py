@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     postgres_dsn: str = "postgresql+asyncpg://printfarm:printfarm@localhost:5432/printfarm"
     mongo_url: str = "mongodb://printfarm:printfarm@localhost:27017"
     rabbitmq_url: str = "amqp://printfarm:printfarm@localhost:5672/"
+    queue_prefix: str = ""  # the tests set it, so that they never use the real queues
 
 
 settings = Settings()
