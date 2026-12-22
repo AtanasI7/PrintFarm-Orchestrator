@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     postgres_dsn: str = "postgresql+asyncpg://printfarm:printfarm@localhost:5432/printfarm"
     mongo_url: str = "mongodb://printfarm:printfarm@localhost:27017"
     rabbitmq_url: str = "amqp://printfarm:printfarm@localhost:5672/"
+    queue_prefix: str = ""  # the tests set it, so that they never use the real queues
+    simulator_seconds_per_minute: float = 1  # a 90-minute job "prints" for 90 seconds
+    simulator_failure_rate: float = 0.1  # 1 of 10 prints fails; 0 = never, 1 = always
 
 
 settings = Settings()

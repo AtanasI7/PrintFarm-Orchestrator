@@ -1,8 +1,12 @@
 """Tests for POST /dispatch, together with the database."""
 
 import asyncio
+import json
 
 from app.db.postgres import SessionLocal
+from app.main import app
+from app.messaging.commands import printer_queue_name
+from app.messaging.rabbitmq import get_rabbitmq
 from app.models import JobStatus, Printer, PrintJob
 from app.services.dispatch_round import DispatchResult, run_dispatch_round
 
@@ -27,6 +31,53 @@ def test_dispatch_saves_the_assignment(client):
     assert job["printer_id"] == 1
     assert job["assigned_at"] is not None
     assert job["started_at"] is None  # assigned, but not printing yet
+
+
+def test_dispatch_sends_the_job_to_the_printer_queue(client):
+    client.post("/printers", json=PRINTER)
+    client.post("/jobs", json=JOB)
+
+    client.post("/dispatch")
+
+    async def read_message() -> bytes:
+        async with app.state.rabbitmq.channel() as channel:
+            queue = await channel.get_queue(printer_queue_name(1))
+            message = await queue.get(no_ack=True)
+            return message.body
+
+    assert json.loads(client.portal.call(read_message)) == {
+        "id": 1,
+        "name": "Phone stand",
+        "estimated_minutes": 90,
+        "filament_g": 45,
+    }
+
+
+def test_job_goes_back_to_the_queue_if_rabbitmq_is_down(client):
+    class BrokenRabbitMQ:
+        def channel(self):
+            raise ConnectionError("RabbitMQ is down")
+
+    client.post("/printers", json=PRINTER)
+    client.post("/jobs", json=JOB)
+
+    app.dependency_overrides[get_rabbitmq] = BrokenRabbitMQ
+    try:
+        response = client.post("/dispatch")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.json() == {
+        "message": "Assigned 0 of 1 queued jobs",
+        "assigned": [],
+        "unassigned": [
+            {"job_id": 1, "reason": "Could not send the job to the printer, try again later"}
+        ],
+    }
+    job = client.get("/jobs/1").json()
+    assert job["status"] == "queued"
+    assert job["printer_id"] is None
+    assert job["assigned_at"] is None
 
 
 def test_dispatch_without_jobs_says_so(client):
@@ -87,7 +138,7 @@ def test_two_rounds_at_the_same_time_do_not_share_a_printer(client):
 
     async def one_round() -> DispatchResult:
         async with SessionLocal() as session:
-            return await run_dispatch_round(session)
+            return await run_dispatch_round(session, app.state.rabbitmq)
 
     async def five_rounds() -> list[DispatchResult]:
         # Hold the printer's row until all rounds have started, so that they really overlap.

@@ -22,9 +22,12 @@ MAIN_URL = make_url(settings.postgres_dsn)
 TEST_URL = MAIN_URL.set(database=f"{MAIN_URL.database}_test")
 settings.postgres_dsn = TEST_URL.render_as_string(hide_password=False)
 os.environ["POSTGRES_DSN"] = settings.postgres_dsn  # for the alembic command below
+settings.queue_prefix = "test."  # the same for RabbitMQ: test.printer.1, not printer.1
 
 from app.db.postgres import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.messaging.commands import printer_queue_name  # noqa: E402
+from app.messaging.events import events_queue_name  # noqa: E402
 
 
 def run_alembic(*args: str) -> None:
@@ -48,6 +51,13 @@ async def empty_tables() -> None:
         await connection.execute(text(f"TRUNCATE {tables} RESTART IDENTITY"))
 
 
+async def delete_queues() -> None:
+    async with app.state.rabbitmq.channel() as channel:
+        for printer_id in range(1, 6):  # no test needs more than 5 printers
+            await channel.queue_delete(printer_queue_name(printer_id))
+        await channel.queue_delete(events_queue_name())
+
+
 @pytest.fixture(scope="session")
 def test_database() -> None:
     """Once per run: a new database, with tables created by our migrations."""
@@ -59,11 +69,13 @@ def test_database() -> None:
 def running_client(test_database: None) -> Iterator[TestClient]:
     with TestClient(app) as client:
         yield client
+        client.portal.call(delete_queues)
         client.portal.call(engine.dispose)
 
 
 @pytest.fixture
 def client(running_client: TestClient) -> TestClient:
-    """What the tests use: an API client that starts with empty tables."""
+    """What the tests use: an API client that starts with empty tables and no queues."""
     running_client.portal.call(empty_tables)
+    running_client.portal.call(delete_queues)
     return running_client

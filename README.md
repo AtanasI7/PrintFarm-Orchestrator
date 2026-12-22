@@ -93,11 +93,11 @@ py -3.13 -m venv .venv
 pip install -r requirements-dev.txt
 ```
 
-Run the checks (the same ones CI runs on GitHub). The tests need PostgreSQL, so start it first.
+Run the checks (the same ones CI runs on GitHub). The tests need PostgreSQL and RabbitMQ, so start them first.
 They use a separate database, `printfarm_test`, and never touch your data:
 
 ```powershell
-docker compose up -d postgres
+docker compose up -d postgres rabbitmq
 ruff check .
 ruff format --check .
 pytest
@@ -108,6 +108,21 @@ Run only the API on your machine (the databases can still run in Docker):
 ```powershell
 uvicorn app.main:app --reload
 ```
+
+## Run the simulated printers
+
+The simulator is a separate program that plays the printers. Give it the ids of the printers,
+in the activated `.venv`, with `rabbitmq` running in Docker:
+
+```powershell
+python -m simulator 1 2 3
+```
+
+Each printer takes jobs from its own queue (`printer.1`, `printer.2`, ...) and "prints" them:
+one minute of the job takes one second. Press `Ctrl+C` to stop; an unfinished job goes back to its queue.
+
+While it prints, each printer reports to the queue `printer.events`: `started`, `progress`, then
+`completed` or `failed`. About 1 of 10 prints fails, on purpose.
 
 ## Built with AI assistance
 

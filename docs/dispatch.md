@@ -1,7 +1,8 @@
 # Как се разпределят задачите по принтерите
 
 Един **рунд** е едно извикване на `POST /dispatch`: взимаме чакащите задачи и
-свободните принтери, разпределяме веднъж и записваме резултата.
+свободните принтери, разпределяме веднъж, записваме резултата и пращаме задачите
+на принтерите през RabbitMQ.
 
 ## Накратко
 
@@ -18,7 +19,8 @@ run_dispatch_round()           app/services/dispatch_round.py
    |-- 3. assign_jobs()              app/services/dispatcher.py
    |         `-- can_print()         app/services/dispatcher.py
    |-- 4. записва резултата в базата (commit)
-   `-- 5. explain_unassigned()       app/services/dispatcher.py
+   |-- 5. send_start_jobs()          app/messaging/commands.py
+   `-- 6. explain_unassigned()       app/services/dispatcher.py
    |
    v
 DispatchResult -> JSON отговор
@@ -30,6 +32,7 @@ DispatchResult -> JSON отговор
 |---|---|---|
 | `app/api/dispatch.py` | Приема заявката и връща отговора | Не, само подава сесията |
 | `app/services/dispatch_round.py` | Чете от базата, вика решението, записва | Да |
+| `app/messaging/commands.py` | Праща задачите в опашките на принтерите | Не, работи с RabbitMQ |
 | `app/services/dispatcher.py` | Решава коя задача на кой принтер отива | Не |
 
 Решението е отделено от базата, за да се чете и тества лесно.
@@ -38,8 +41,8 @@ DispatchResult -> JSON отговор
 
 ### 0. Заявката: `dispatch()` в `app/api/dispatch.py`
 
-FastAPI отваря сесия към базата (`SessionDep`) и извиква `dispatch()`.
-Тя само вика `run_dispatch_round(session)`.
+FastAPI отваря сесия към базата (`SessionDep`), дава връзката към RabbitMQ (`RabbitDep`) и извиква `dispatch()`.
+Тя само вика `run_dispatch_round(session, rabbitmq)`.
 
 ### 1. Изчакване: `pg_advisory_xact_lock`
 
@@ -85,7 +88,21 @@ FastAPI отваря сесия към базата (`SessionDep`) и извик
 
 `started_at` остава празно, защото задачата е възложена, но печатът още не е започнал.
 
-### 5. Отговорът
+### 5. Изпращане: `send_start_jobs()` в `app/messaging/commands.py`
+
+Всеки принтер има своя опашка: `printer.1`, `printer.2` и т.н. За всяка възложена задача
+пускаме съобщение в опашката на нейния принтер:
+
+```json
+{"id": 7, "name": "Phone stand", "estimated_minutes": 90, "filament_g": 45}
+```
+
+Пращаме чак след записа, за да не получи принтер задача, която не е записана в базата.
+
+Ако RabbitMQ не работи, задачата не е стигнала до принтера. Тогава я връщаме:
+`status` пак е `queued`, а `printer_id` и `assigned_at` са празни. Следващият рунд ще опита пак.
+
+### 6. Отговорът
 
 За всяка задача без принтер `explain_unassigned()` връща причина:
 
@@ -94,6 +111,7 @@ FastAPI отваря сесия към базата (`SessionDep`) и извик
 | `There is no printer with ABS` | Няма принтер с този материал |
 | `All printers with PLA are busy or not available` | Има, но никой не е свободен |
 | `No free printer has enough PLA (the job needs 50 g)` | Има свободен, но филаментът не стига |
+| `Could not send the job to the printer, try again later` | RabbitMQ не отговаря |
 
 Накрая се връща `DispatchResult`: `message`, `assigned` и `unassigned`.
 
@@ -136,4 +154,4 @@ FastAPI отваря сесия към базата (`SessionDep`) и извик
 ## Тестове
 
 - `tests/test_dispatcher.py`: правилата за избор, без база
-- `tests/test_dispatch.py`: целият път през `POST /dispatch`, с тестовата база
+- `tests/test_dispatch.py`: целият път през `POST /dispatch`, с тестовата база и RabbitMQ

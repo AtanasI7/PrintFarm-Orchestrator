@@ -1,11 +1,14 @@
-"""One dispatch round: load from the database, decide with assign_jobs, save the result."""
+"""One dispatch round: load from the database, decide with assign_jobs,
+save the result and send the jobs to the printers."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from aio_pika.abc import AbstractRobustConnection
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.messaging.commands import send_start_jobs
 from app.models import JobStatus, Printer, PrinterStatus, PrintJob
 from app.services.dispatcher import (
     Assignment,
@@ -28,7 +31,9 @@ class DispatchResult:
     unassigned: list[UnassignedJob]
 
 
-async def run_dispatch_round(session: AsyncSession) -> DispatchResult:
+async def run_dispatch_round(
+    session: AsyncSession, rabbitmq: AbstractRobustConnection
+) -> DispatchResult:
     # Only one round at a time: a second one waits here until the first one commits.
     # Otherwise two rounds could give two jobs to the same printer.
     await session.execute(select(func.pg_advisory_xact_lock(DISPATCH_LOCK_ID)))
@@ -59,11 +64,28 @@ async def run_dispatch_round(session: AsyncSession) -> DispatchResult:
     all_printers = (await session.scalars(select(Printer))).all()
     await session.commit()
 
+    # Send only after the commit, so that a printer never gets a job that is not saved.
+    assigned_jobs = [jobs_by_id[assignment.job_id] for assignment in assignments]
+    sent_jobs = await send_start_jobs(rabbitmq, assigned_jobs)
+    not_sent = [job for job in assigned_jobs if job not in sent_jobs]
+    for job in not_sent:  # the printer does not know about it, so back to the queue
+        job.status = JobStatus.QUEUED
+        job.printer_id = None
+        job.assigned_at = None
+    await session.commit()
+
     # The rest only prepares the answer for the user.
+    not_sent_ids = {job.id for job in not_sent}
+    assignments = [a for a in assignments if a.job_id not in not_sent_ids]
     taken_ids = {assignment.printer_id for assignment in assignments}
     still_free = [printer for printer in free_printers if printer.id not in taken_ids]
     unassigned = [
-        UnassignedJob(job.id, explain_unassigned(job, all_printers, still_free))
+        UnassignedJob(
+            job.id,
+            "Could not send the job to the printer, try again later"
+            if job.id in not_sent_ids
+            else explain_unassigned(job, all_printers, still_free),
+        )
         for job in jobs_by_id.values()
         if job.status == JobStatus.QUEUED
     ]
