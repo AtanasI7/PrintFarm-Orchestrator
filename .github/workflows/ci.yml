@@ -9,7 +9,7 @@ jobs:
   lint-and-test:
     runs-on: ubuntu-latest
 
-    # A temporary PostgreSQL for the tests, with the default login from app/config.py.
+    # Temporary PostgreSQL and RabbitMQ for the tests, with the default logins from app/config.py.
     services:
       postgres:
         image: postgres:17
@@ -23,6 +23,19 @@ jobs:
           --health-cmd "pg_isready -U printfarm"
           --health-interval 5s
           --health-timeout 5s
+          --health-retries 10
+
+      rabbitmq:
+        image: rabbitmq:4
+        env:
+          RABBITMQ_DEFAULT_USER: printfarm
+          RABBITMQ_DEFAULT_PASS: printfarm
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 10s
           --health-retries 10
 
     steps:
