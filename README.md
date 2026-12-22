@@ -121,6 +121,9 @@ python -m simulator 1 2 3
 Each printer takes jobs from its own queue (`printer.1`, `printer.2`, ...) and "prints" them:
 one minute of the job takes one second. Press `Ctrl+C` to stop; an unfinished job goes back to its queue.
 
+While it prints, each printer reports to the queue `printer.events`: `started`, `progress`, then
+`completed` or `failed`. About 1 of 10 prints fails, on purpose.
+
 ## Built with AI assistance
 
 This project was built with the help of Claude Code. Claude wrote most of the code.

@@ -27,6 +27,7 @@ settings.queue_prefix = "test."  # the same for RabbitMQ: test.printer.1, not pr
 from app.db.postgres import Base, engine  # noqa: E402
 from app.main import app  # noqa: E402
 from app.messaging.commands import printer_queue_name  # noqa: E402
+from app.messaging.events import events_queue_name  # noqa: E402
 
 
 def run_alembic(*args: str) -> None:
@@ -54,6 +55,7 @@ async def delete_queues() -> None:
     async with app.state.rabbitmq.channel() as channel:
         for printer_id in range(1, 6):  # no test needs more than 5 printers
             await channel.queue_delete(printer_queue_name(printer_id))
+        await channel.queue_delete(events_queue_name())
 
 
 @pytest.fixture(scope="session")

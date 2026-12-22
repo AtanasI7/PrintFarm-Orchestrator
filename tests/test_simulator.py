@@ -5,6 +5,7 @@ import asyncio
 from app.config import settings
 from app.main import app
 from app.messaging.commands import printer_queue_name
+from app.messaging.events import PrinterEvent, events_queue_name
 from simulator.printer import run_printer
 
 PRINTER = {"name": "Printer-01", "model": "Prusa MK4", "material": "PLA"}
@@ -23,17 +24,49 @@ async def run_printer_briefly() -> int:
         return queue.declaration_result.message_count
 
 
+async def read_events() -> list[PrinterEvent]:
+    events = []
+    async with app.state.rabbitmq.channel() as channel:
+        queue = await channel.get_queue(events_queue_name())
+        while message := await queue.get(no_ack=True, fail=False):  # None = the queue is empty
+            events.append(PrinterEvent.model_validate_json(message.body))
+    return events
+
+
 def dispatch_one_job(client) -> None:
     client.post("/printers", json=PRINTER)
     client.post("/jobs", json=JOB)
     client.post("/dispatch")
 
 
-def test_printed_job_leaves_the_queue(client, monkeypatch):
+def test_good_print_leaves_the_queue_and_sends_events(client, monkeypatch):
     monkeypatch.setattr(settings, "simulator_seconds_per_minute", 0)
+    monkeypatch.setattr(settings, "simulator_failure_rate", 0)
     dispatch_one_job(client)
 
     assert client.portal.call(run_printer_briefly) == 0
+    events = client.portal.call(read_events)
+    assert [(event.type, event.percent) for event in events] == [
+        ("started", 0),
+        ("progress", 25),
+        ("progress", 50),
+        ("progress", 75),
+        ("completed", 100),
+    ]
+    assert all(event.printer_id == 1 and event.job_id == 1 for event in events)
+
+
+def test_failed_print_leaves_the_queue_and_says_why(client, monkeypatch):
+    monkeypatch.setattr(settings, "simulator_seconds_per_minute", 0)
+    monkeypatch.setattr(settings, "simulator_failure_rate", 1)
+    dispatch_one_job(client)
+
+    assert client.portal.call(run_printer_briefly) == 0
+    events = client.portal.call(read_events)
+    assert events[0].type == "started"
+    assert events[-1].type == "failed"
+    assert events[-1].error is not None
+    assert "completed" not in [event.type for event in events]
 
 
 def test_job_stays_in_the_queue_if_the_printer_stops_before_the_end(client, monkeypatch):
