@@ -8,6 +8,7 @@ def test_create_and_get_job(client):
     body = created.json()
     assert body["status"] == "queued"
     assert body["printer_id"] is None
+    assert body["assigned_at"] is None
     assert client.get(f"/jobs/{body['id']}").json() == body
 
 

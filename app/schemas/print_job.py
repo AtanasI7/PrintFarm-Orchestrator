@@ -31,5 +31,6 @@ class PrintJobRead(BaseModel):
     printer_id: int | None
     attempts: int
     created_at: datetime
+    assigned_at: datetime | None
     started_at: datetime | None
     finished_at: datetime | None

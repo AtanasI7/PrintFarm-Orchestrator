@@ -1,6 +1,7 @@
 """One dispatch round: load from the database, decide with assign_jobs, save the result."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,10 +49,12 @@ async def run_dispatch_round(session: AsyncSession) -> DispatchResult:
     jobs_by_id = {job.id: job for job in queued_jobs}
 
     assignments = assign_jobs(jobs_by_id.values(), free_printers)
+    now = datetime.now(UTC)  # one time for the whole round
     for assignment in assignments:
         job = jobs_by_id[assignment.job_id]
         job.status = JobStatus.ASSIGNED
         job.printer_id = assignment.printer_id
+        job.assigned_at = now
 
     all_printers = (await session.scalars(select(Printer))).all()
     await session.commit()
