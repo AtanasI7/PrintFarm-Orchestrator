@@ -93,11 +93,11 @@ py -3.13 -m venv .venv
 pip install -r requirements-dev.txt
 ```
 
-Run the checks (the same ones CI runs on GitHub). The tests need PostgreSQL and RabbitMQ, so start them first.
-They use a separate database, `printfarm_test`, and never touch your data:
+Run the checks (the same ones CI runs on GitHub). The tests need PostgreSQL, MongoDB and RabbitMQ, so start them first.
+They use separate databases, both named `printfarm_test`, and never touch your data:
 
 ```powershell
-docker compose up -d postgres rabbitmq
+docker compose up -d postgres mongo rabbitmq
 ruff check .
 ruff format --check .
 pytest
@@ -129,8 +129,9 @@ Every 2 seconds it also sends telemetry (nozzle and bed temperature, progress) t
 
 ## Run the consumer
 
-The consumer is a separate program too. It reads the queue `printer.events` and updates the job and
-its printer in PostgreSQL, with `postgres` and `rabbitmq` running in Docker:
+The consumer is a separate program too, with `postgres`, `mongo` and `rabbitmq` running in Docker.
+It reads `printer.events` and updates the job and its printer in PostgreSQL. It also reads
+`printer.telemetry` and saves every measurement in the MongoDB collection `telemetry`:
 
 ```powershell
 python -m consumer

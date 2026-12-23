@@ -4,7 +4,7 @@ import asyncio
 import logging
 
 from app.messaging.rabbitmq import connect_rabbitmq
-from consumer.events import run_consumer
+from consumer.runner import run_consumer
 
 
 async def main() -> None:

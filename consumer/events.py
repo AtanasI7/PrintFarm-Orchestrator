@@ -1,19 +1,22 @@
-"""Reads the events from the printers and saves what happened in PostgreSQL."""
+"""Saves the events from the printers in PostgreSQL."""
 
 import logging
 
-from aio_pika.abc import AbstractRobustConnection
-from aio_pika.exceptions import CONNECTION_EXCEPTIONS
-from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.postgres import SessionLocal
-from app.messaging.events import EventType, PrinterEvent, events_queue_name
+from app.messaging.events import EventType, PrinterEvent
 from app.models import JobStatus, Printer, PrinterStatus, PrintJob
 
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
+
+
+async def handle_event(event: PrinterEvent) -> None:
+    """Save one event, with its own database session."""
+    async with SessionLocal() as session:
+        await save_event(session, event)
 
 
 async def save_event(session: AsyncSession, event: PrinterEvent) -> None:
@@ -68,28 +71,3 @@ async def save_event(session: AsyncSession, event: PrinterEvent) -> None:
         MAX_ATTEMPTS,
         job.status,
     )
-
-
-async def run_consumer(rabbitmq: AbstractRobustConnection) -> None:
-    """Wait for events, forever, and save them one by one, in the order they came."""
-    async with rabbitmq.channel() as channel:
-        await channel.set_qos(prefetch_count=1)
-        queue = await channel.declare_queue(events_queue_name(), durable=True)
-        logger.info("Waiting for events")
-
-        async for message in queue:
-            try:
-                event = PrinterEvent.model_validate_json(message.body)
-            except ValidationError:  # not a real event, it will never become readable
-                logger.exception("Deleted a message that is not an event")
-                await message.reject()
-                continue
-
-            # If the database is down, this line stops the program before the ack below.
-            # The event stays in the queue and we read it again on the next start.
-            async with SessionLocal() as session:
-                await save_event(session, event)
-            try:
-                await message.ack()
-            except CONNECTION_EXCEPTIONS:  # the event comes again, save_event will skip it
-                logger.warning("Lost RabbitMQ before confirming an event")

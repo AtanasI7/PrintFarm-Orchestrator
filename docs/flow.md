@@ -15,16 +15,17 @@
             PostgreSQL                              [ симулатор ]
                  ^                                        |
                  |                                        v
-           [ consumer ] <------ "започнах", "50%", "готово" ---- опашка printer.events
+MongoDB <- [ consumer ] <------ "започнах", "50%", "готово" ---- опашка printer.events
+                                 температури -------- опашка printer.telemetry
 ```
 
-Програмите не се викат една друга. Говорят си само през RabbitMQ и PostgreSQL.
+Програмите не се викат една друга. Говорят си само през RabbitMQ и базите.
 
 | Програма | Какво прави | Чете от | Пише в |
 |---|---|---|---|
 | API | Приема задачи и ги разпределя | PostgreSQL | PostgreSQL, `printer.<id>` |
 | Симулатор | Играе принтерите | `printer.<id>` | `printer.events`, `printer.telemetry` |
-| Consumer | Записва какво се е случило | `printer.events` | PostgreSQL |
+| Consumer | Записва какво се е случило | `printer.events`, `printer.telemetry` | PostgreSQL, MongoDB |
 
 ## Как се пуска
 
@@ -84,7 +85,7 @@ http://localhost:15672, **Queues and Streams**:
 |---|---|---|
 | `printer.14` | Ready 0, Unacked 1 | 0 и 0 |
 | `printer.events` | почти винаги 0 | 0 |
-| `printer.telemetry` | Ready расте | остава, още никой не я чете |
+| `printer.telemetry` | почти винаги 0 | 0 |
 
 **Защо `printer.14` има Unacked 1?** Принтерът потвърждава чак когато свърши. Ако симулаторът
 спре по средата, RabbitMQ връща съобщението в опашката и печатът започва отначало.
@@ -107,9 +108,17 @@ http://localhost:15672, **Queues and Streams**:
 |---|---|---|
 | Кога | Когато нещо се случи | На около 2 секунди |
 | Колко са за един печат | До 5 | Десетки или стотици |
+| Къде се записва | PostgreSQL | MongoDB, колекция `telemetry` |
 | Променя ли задачата | Да | Не, само се пази за история и графики |
 
 Опашките са две, за да не чака важна новина като `completed` зад стотици измервания.
+Consumer-ът чете двете опашки едновременно. За измерванията не пише нищо в терминала.
+
+Последните 3 измервания в MongoDB:
+
+```powershell
+docker compose exec mongo mongosh "mongodb://printfarm:printfarm@localhost:27017/printfarm?authSource=admin" --quiet --eval "db.telemetry.find().sort({ts: -1}).limit(3)"
+```
 
 ## Кога един принтер е свободен
 
@@ -161,4 +170,7 @@ $env:SIMULATOR_FAILURE_RATE = "1"
 | `app/messaging/commands.py` | Съобщенията от API-то към принтерите |
 | `app/messaging/events.py` | Новините и телеметрията от принтерите |
 | `simulator/printer.py` | Един симулиран принтер |
-| `consumer/events.py` | `run_consumer()` чака новини, `save_event()` ги записва |
+| `consumer/runner.py` | Чете двете опашки и подава всяко съобщение за запис |
+| `consumer/events.py` | `save_event()` записва новините в PostgreSQL |
+| `consumer/telemetry.py` | `save_telemetry()` записва измерванията в MongoDB |
+| `app/db/mongo.py` | Връзката с MongoDB |

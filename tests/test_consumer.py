@@ -1,4 +1,4 @@
-"""Tests for the consumer, together with RabbitMQ and the database."""
+"""Tests for the consumer, together with RabbitMQ and both databases."""
 
 import asyncio
 from datetime import datetime
@@ -6,9 +6,17 @@ from datetime import datetime
 import pytest
 from aio_pika import Message
 
+from app.db.mongo import telemetry_collection
 from app.main import app
-from app.messaging.events import PrinterEvent, events_queue_name, send_event
-from consumer.events import run_consumer
+from app.messaging.events import (
+    PrinterEvent,
+    Telemetry,
+    events_queue_name,
+    send_event,
+    send_telemetry,
+    telemetry_queue_name,
+)
+from consumer.runner import run_consumer
 
 PRINTER = {"name": "Printer-01", "model": "Prusa MK4", "material": "PLA"}
 JOB = {"name": "Phone stand", "material": "PLA", "estimated_minutes": 90, "filament_g": 45}
@@ -32,27 +40,29 @@ def event(event_type: str, minute: int = 0, printer_id: int = 1) -> PrinterEvent
     )
 
 
-def consume(client, *events: PrinterEvent) -> None:
-    """Put the events in the queue and run the consumer until it has read them all."""
+def consume(client, *messages: PrinterEvent | Telemetry) -> None:
+    """Put the messages in their queues and run the consumer until it has read them all."""
 
     async def send_and_consume() -> None:
         async with app.state.rabbitmq.channel() as channel:
-            for item in events:
-                await send_event(channel, item)
-        await run_consumer_until_queue_is_empty()
+            for message in messages:
+                send = send_event if isinstance(message, PrinterEvent) else send_telemetry
+                await send(channel, message)
+        await run_consumer_until_queues_are_empty()
 
     client.portal.call(send_and_consume)
 
 
-async def run_consumer_until_queue_is_empty() -> None:
+async def run_consumer_until_queues_are_empty() -> None:
     consumer = asyncio.create_task(run_consumer(app.state.rabbitmq))
     await asyncio.sleep(0.5)
-    assert not consumer.done()  # it must keep waiting for the next event, not crash
+    assert not consumer.done()  # it must keep waiting for the next message, not crash
     consumer.cancel()
     await asyncio.wait([consumer])
     async with app.state.rabbitmq.channel() as channel:
-        queue = await channel.declare_queue(events_queue_name(), durable=True)
-        assert queue.declaration_result.message_count == 0
+        for name in (events_queue_name(), telemetry_queue_name()):
+            queue = await channel.declare_queue(name, durable=True)
+            assert queue.declaration_result.message_count == 0
 
 
 def get_statuses(client) -> tuple[str, str]:
@@ -163,3 +173,26 @@ def test_unreadable_message_does_not_stop_the_consumer(client, assigned_job):
     consume(client, event("started"))
 
     assert get_statuses(client) == ("printing", "printing")
+
+
+def test_telemetry_is_saved_once_in_mongodb(client):
+    measurement = Telemetry(
+        printer_id=1,
+        job_id=1,
+        ts="2026-12-23T10:00:02Z",
+        nozzle_temp=214.6,
+        bed_temp=60.2,
+        progress=5,
+    )
+    later = measurement.model_copy(update={"ts": datetime(2026, 12, 23, 10, 0, 4), "progress": 10})
+
+    consume(client, measurement, measurement, later)  # the first one comes twice
+
+    async def read_documents() -> list[dict]:
+        return await telemetry_collection.find({}, {"_id": False}).sort("ts").to_list()
+
+    # MongoDB returns the time in UTC, but without a time zone.
+    assert client.portal.call(read_documents) == [
+        measurement.model_dump() | {"ts": datetime(2026, 12, 23, 10, 0, 2)},
+        later.model_dump(),
+    ]
