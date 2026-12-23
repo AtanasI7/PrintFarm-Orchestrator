@@ -124,6 +124,24 @@ one minute of the job takes one second. Press `Ctrl+C` to stop; an unfinished jo
 While it prints, each printer reports to the queue `printer.events`: `started`, `progress`, then
 `completed` or `failed`. About 1 of 10 prints fails, on purpose.
 
+## Run the consumer
+
+The consumer is a separate program too. It reads the queue `printer.events` and updates the job and
+its printer in PostgreSQL, with `postgres` and `rabbitmq` running in Docker:
+
+```powershell
+python -m consumer
+```
+
+| Event | Job | Printer |
+|---|---|---|
+| `started` | `printing`, sets `started_at` | `printing` |
+| `progress` | no change | no change |
+| `completed` | `completed`, sets `finished_at` | `idle`, free for the next job |
+| `failed` | `failed`, sets `finished_at` | `error`, until you set it back to `idle` with `PATCH /printers/{id}` |
+
+Events can wait: if the consumer is stopped, they stay in the queue and it reads them on the next start.
+
 ## Built with AI assistance
 
 This project was built with the help of Claude Code. Claude wrote most of the code.
