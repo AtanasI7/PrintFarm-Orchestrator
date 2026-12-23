@@ -12,6 +12,7 @@ and tracks their state and telemetry.
 | Service    | What it does                               | URL / port                     |
 |------------|--------------------------------------------|--------------------------------|
 | `api`      | FastAPI application                        | http://localhost:8000/docs     |
+| `consumer` | Saves the events and telemetry from the printers | no port                  |
 | `postgres` | SQL database: printers and print jobs      | `localhost:5432`               |
 | `mongo`    | NoSQL database: printer telemetry          | `localhost:27017`              |
 | `rabbitmq` | Message broker between dispatcher and printers | http://localhost:15672 (UI) |
@@ -55,7 +56,7 @@ Requires Docker Desktop to be running.
 |---|---|
 | `docker compose up --build -d` | Start everything (rebuilds the API image after code changes) |
 | `docker compose ps` | Show the status of the services |
-| `docker compose logs -f api` | Follow the logs of one service (`Ctrl+C` to exit) |
+| `docker compose logs -f api` | Follow the logs of one service, for example `api` or `consumer` (`Ctrl+C` to exit) |
 | `docker compose down` | Stop everything. Data in the databases is kept |
 | `docker compose down -v` | Stop everything **and delete all data** (volumes) |
 
@@ -138,15 +139,12 @@ While it prints, each printer reports to the queue `printer.events`: `started`, 
 Every 2 seconds it also sends telemetry (nozzle and bed temperature, progress) to the queue
 `printer.telemetry`.
 
-## Run the consumer
+## The consumer
 
-The consumer is a separate program too, with `postgres`, `mongo` and `rabbitmq` running in Docker.
+The consumer is a separate program too. `docker compose up` starts it together with the API.
 It reads `printer.events` and updates the job and its printer in PostgreSQL. It also reads
-`printer.telemetry` and saves every measurement in the MongoDB collection `telemetry`:
-
-```powershell
-python -m consumer
-```
+`printer.telemetry` and saves every measurement in the MongoDB collection `telemetry`.
+See what it does with `docker compose logs -f consumer`.
 
 | Event | Job | Printer |
 |---|---|---|
@@ -157,6 +155,14 @@ python -m consumer
 
 The next `POST /dispatch` gives a job from the queue to a free printer again.
 Events can wait: if the consumer is stopped, they stay in the queue and it reads them on the next start.
+
+To run it on your machine instead, for example while you change its code, stop the one in Docker first.
+Only one consumer should run at a time, so that the events are saved in the right order:
+
+```powershell
+docker compose stop consumer
+python -m consumer
+```
 
 ## Built with AI assistance
 

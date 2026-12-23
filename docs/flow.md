@@ -29,26 +29,33 @@ MongoDB <- [ consumer ] <------ "започнах", "50%", "готово" ---- �
 
 ## Как се пуска
 
-1. Базите, RabbitMQ и API-то:
+1. Базите, RabbitMQ, API-то и consumer-ът:
 
    ```powershell
    docker compose up -d
    ```
 
-2. Consumer-ът, в отделен терминал:
-
-   ```powershell
-   .venv\Scripts\python -m consumer
-   ```
-
-3. Симулаторът, в още един терминал. Числата са `id`-тата на принтерите:
+2. Симулаторът, в отделен терминал. Числата са `id`-тата на принтерите. Спира се с `Ctrl+C`:
 
    ```powershell
    .venv\Scripts\python -m simulator 14
    ```
 
-И двете програми работят, докато не ги спреш с `Ctrl+C`. Редът няма значение: ако някоя
-още не е пусната, съобщенията я чакат в опашката.
+3. Какво пише consumer-ът, в още един терминал. Тук `Ctrl+C` спира само гледането, не и consumer-а:
+
+   ```powershell
+   docker compose logs -f consumer
+   ```
+
+Редът няма значение: ако някоя програма още не е пусната, съобщенията я чакат в опашката.
+
+Докато променяш кода на consumer-а, е по-удобно да го пускаш без Docker. Първо спри този в Docker,
+защото трябва да работи само един, иначе новините може да се запишат в грешен ред:
+
+```powershell
+docker compose stop consumer
+.venv\Scripts\python -m consumer
+```
 
 Една минута от задачата се печата за една секунда. За по-бавен печат, преди да пуснеш симулатора:
 
@@ -56,14 +63,44 @@ MongoDB <- [ consumer ] <------ "започнах", "50%", "готово" ---- �
 $env:SIMULATOR_SECONDS_PER_MINUTE = "5"
 ```
 
-След промяна в кода спри и пусни пак consumer-а или симулатора. За промяна в API-то трябва
+След промяна в кода на симулатора го спри и пусни пак. За промяна в API-то или consumer-а трябва
 `docker compose up --build -d`, защото Docker работи с копие на кода.
+
+## Полезни команди
+
+| Команда | Какво прави |
+|---|---|
+| `docker compose ps` | Кои услуги работят |
+| `docker compose logs -f consumer` | Логовете на consumer-а на живо |
+| `docker compose logs -f api` | Логовете на API-то на живо |
+| `docker compose logs -f api consumer` | Двете заедно |
+| `docker compose logs -f --tail 0 api consumer` | Двете заедно, само новите редове |
+| `.venv\Scripts\python -m simulator 1 2 3` | Симулатор за принтери 1, 2 и 3 |
+| `.venv\Scripts\python -m simulator (1..5)` | Симулатор за принтери от 1 до 5 (само в PowerShell) |
+
+### Започване с чисти бази
+
+Първата команда изтрива **завинаги** всички данни в PostgreSQL, MongoDB и RabbitMQ:
+
+```powershell
+docker compose down -v
+docker compose up --build -d
+docker compose exec api alembic upgrade head
+```
+
+Последната създава таблиците. Без нея `/printers` и `/jobs` дават грешка.
+
+### Разглеждане на MongoDB
+
+В MongoDB Compass се свържи с `mongodb://printfarm:printfarm@localhost:27017/?authSource=admin` и отвори
+базата `printfarm`, колекция `telemetry`. За най-новите отгоре: **Options**, в **Sort** напиши
+`{"ts": -1}` и натисни **Find**.
 
 ## Успешен печат, стъпка по стъпка
 
 Пример: задача 7 отива на принтер 14.
 
-| Какво става | Терминал на симулатора | Терминал на consumer-а | Задача | Принтер |
+| Какво става | Терминал на симулатора | Лог на consumer-а | Задача | Принтер |
 |---|---|---|---|---|
 | `POST /jobs` | | | `queued` | `idle` |
 | `POST /dispatch` | | | `assigned` | `idle` |
@@ -112,7 +149,7 @@ http://localhost:15672, **Queues and Streams**:
 | Променя ли задачата | Да | Не, само се пази за история и графики |
 
 Опашките са две, за да не чака важна новина като `completed` зад стотици измервания.
-Consumer-ът чете двете опашки едновременно. За измерванията не пише нищо в терминала.
+Consumer-ът чете двете опашки едновременно. За измерванията не пише нищо в лога.
 
 Последните 3 измервания в MongoDB:
 
@@ -165,7 +202,7 @@ $env:SIMULATOR_FAILURE_RATE = "1"
 | Какво виждаш | Вероятна причина |
 |---|---|
 | Задачата стои `assigned` | Симулаторът не е пуснат за този принтер |
-| Симулаторът свърши, но задачата не е `completed` | Consumer-ът не е пуснат |
+| Симулаторът свърши, но задачата не е `completed` | Consumer-ът не работи. Виж `docker compose ps` и `docker compose logs consumer` |
 | `/dispatch` не дава задача на принтера | Той е `error` или `offline`, има активна задача, или материалът или филаментът не стигат |
 | Consumer-ът пише `skipped old event` | Дошла е новина за задача, която вече не е активна. Това е нормално |
 
