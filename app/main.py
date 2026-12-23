@@ -8,7 +8,7 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api import dispatch, print_jobs, printers
+from app.api import dispatch, print_jobs, printers, stats
 from app.config import settings
 from app.db.postgres import get_session
 from app.messaging.rabbitmq import RabbitDep, connect_rabbitmq
@@ -33,6 +33,7 @@ app = FastAPI(title=settings.app_name, lifespan=lifespan)
 app.include_router(printers.router)
 app.include_router(print_jobs.router)
 app.include_router(dispatch.router)
+app.include_router(stats.router)
 
 
 @app.get("/health")

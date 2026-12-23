@@ -110,6 +110,18 @@ Run only the API on your machine (the databases can still run in Docker):
 uvicorn app.main:app --reload
 ```
 
+## Demo data
+
+Adds 5 printers and 20 queued jobs, in the activated `.venv`, with `postgres` running in Docker:
+
+```powershell
+python -m app.seed
+```
+
+It never changes or deletes your data, and a second run adds nothing. At the end it prints the
+command that starts the simulator for all printers. Then turn on the automatic dispatch with
+`POST /dispatch/auto/start` and follow the progress in http://localhost:8000/stats.
+
 ## Manual and automatic dispatch
 
 | Endpoint | What it does |
@@ -120,6 +132,16 @@ uvicorn app.main:app --reload
 | `GET /dispatch/auto` | Is it on or off? |
 
 The automatic dispatch is off when the API starts. The manual one always works.
+
+## Statistics
+
+`GET /stats` counts the printers and the jobs by status at this moment, and shows what percent of
+all printers are printing. A job counts as `failed` only after its third failed attempt.
+
+## Printer telemetry
+
+`GET /printers/{id}/telemetry` returns the latest measurements of one printer from MongoDB, the
+newest first. `?limit=10` sets how many (50 by default, at most 100).
 
 ## Run the simulated printers
 
@@ -163,6 +185,11 @@ Only one consumer should run at a time, so that the events are saved in the righ
 docker compose stop consumer
 python -m consumer
 ```
+
+## Known limitations
+
+- The filament of a printer (`filament_remaining_g`) does not go down after a print yet. The
+  dispatcher only checks that it is enough for the job. Change it by hand with `PATCH /printers/{id}`.
 
 ## Built with AI assistance
 

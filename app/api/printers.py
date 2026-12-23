@@ -8,6 +8,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.params import IdPath, Limit, Offset, SessionDep
+from app.db.mongo import telemetry_collection
+from app.messaging.events import Telemetry
 from app.models import Printer
 from app.schemas import PrinterCreate, PrinterRead, PrinterUpdate
 
@@ -49,6 +51,15 @@ async def list_printers(
 @router.get("/{printer_id}", response_model=PrinterRead)
 async def get_printer(printer_id: IdPath, session: SessionDep) -> Printer:
     return await get_printer_or_404(session, printer_id)
+
+
+@router.get("/{printer_id}/telemetry", response_model=list[Telemetry])
+async def get_telemetry(printer_id: IdPath, session: SessionDep, limit: Limit = 50) -> list[dict]:
+    """The latest measurements of a printer, the newest first. Empty if it has never printed."""
+    await get_printer_or_404(session, printer_id)  # the printers are in PostgreSQL
+    # -1 = from the newest to the oldest, like order_by("-ts") in Django.
+    query = telemetry_collection.find({"printer_id": printer_id}).sort("ts", -1).limit(limit)
+    return await query.to_list()
 
 
 @router.patch("/{printer_id}", response_model=PrinterRead)

@@ -1,7 +1,7 @@
 """Tests for the consumer, together with RabbitMQ and both databases."""
 
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 from aio_pika import Message
@@ -184,15 +184,13 @@ def test_telemetry_is_saved_once_in_mongodb(client):
         bed_temp=60.2,
         progress=5,
     )
-    later = measurement.model_copy(update={"ts": datetime(2026, 12, 23, 10, 0, 4), "progress": 10})
+    later = measurement.model_copy(
+        update={"ts": datetime(2026, 12, 23, 10, 0, 4, tzinfo=UTC), "progress": 10}
+    )
 
     consume(client, measurement, measurement, later)  # the first one comes twice
 
     async def read_documents() -> list[dict]:
         return await telemetry_collection.find({}, {"_id": False}).sort("ts").to_list()
 
-    # MongoDB returns the time in UTC, but without a time zone.
-    assert client.portal.call(read_documents) == [
-        measurement.model_dump() | {"ts": datetime(2026, 12, 23, 10, 0, 2)},
-        later.model_dump(),
-    ]
+    assert client.portal.call(read_documents) == [measurement.model_dump(), later.model_dump()]

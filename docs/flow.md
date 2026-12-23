@@ -2,6 +2,7 @@
 
 Този файл е за припомняне: какво се пуска, какво се вижда на екрана и защо.
 Как точно `/dispatch` избира принтер е описано отделно в [dispatch.md](dispatch.md).
+Кратък вариант само с това, което се вижда в логовете: [flow-short.md](flow-short.md).
 
 ## Накратко
 
@@ -23,7 +24,7 @@ MongoDB <- [ consumer ] <------ "започнах", "50%", "готово" ---- �
 
 | Програма | Какво прави | Чете от | Пише в |
 |---|---|---|---|
-| API | Приема задачи и ги разпределя | PostgreSQL | PostgreSQL, `printer.<id>` |
+| API | Приема задачи и ги разпределя, показва телеметрията и статистиката | PostgreSQL, MongoDB | PostgreSQL, `printer.<id>` |
 | Симулатор | Играе принтерите | `printer.<id>` | `printer.events`, `printer.telemetry` |
 | Consumer | Записва какво се е случило | `printer.events`, `printer.telemetry` | PostgreSQL, MongoDB |
 
@@ -66,6 +67,33 @@ $env:SIMULATOR_SECONDS_PER_MINUTE = "5"
 След промяна в кода на симулатора го спри и пусни пак. За промяна в API-то или consumer-а трябва
 `docker compose up --build -d`, защото Docker работи с копие на кода.
 
+## Демонстрация с готови данни
+
+1. Добави 5 принтера и 20 чакащи задачи. Скриптът само добавя: нищо твое не се променя и не се
+   трие, а второ пускане не добавя нищо.
+
+   ```powershell
+   .venv\Scripts\python -m app.seed
+   ```
+
+2. Накрая той показва командата за симулатора с `id`-тата на **всички** принтери. Пусни я в отделен
+   терминал, например:
+
+   ```powershell
+   .venv\Scripts\python -m simulator 1 2 3 4 5
+   ```
+
+3. Включи автоматичното разпределяне с `POST /dispatch/auto/start`.
+4. Гледай как `queued` намалява, а `completed` расте: http://localhost:8000/stats
+
+Задачите са от 10 до 60 минути, тоест от 10 до 60 секунди. Ако печат се провали, принтерът остава в
+`error` и трябва да го върнеш с `PATCH`. За ABS принтерът е само един и докато е в `error`, тези
+задачи чакат. За демонстрация без провали, преди да пуснеш симулатора:
+
+```powershell
+$env:SIMULATOR_FAILURE_RATE = "0"
+```
+
 ## Полезни команди
 
 | Команда | Какво прави |
@@ -75,6 +103,7 @@ $env:SIMULATOR_SECONDS_PER_MINUTE = "5"
 | `docker compose logs -f api` | Логовете на API-то на живо |
 | `docker compose logs -f api consumer` | Двете заедно |
 | `docker compose logs -f --tail 0 api consumer` | Двете заедно, само новите редове |
+| `.venv\Scripts\python -m app.seed` | Добавя 5 принтера и 20 задачи за демонстрация |
 | `.venv\Scripts\python -m simulator 1 2 3` | Симулатор за принтери 1, 2 и 3 |
 | `.venv\Scripts\python -m simulator (1..5)` | Симулатор за принтери от 1 до 5 (само в PowerShell) |
 
@@ -151,11 +180,43 @@ http://localhost:15672, **Queues and Streams**:
 Опашките са две, за да не чака важна новина като `completed` зад стотици измервания.
 Consumer-ът чете двете опашки едновременно. За измерванията не пише нищо в лога.
 
-Последните 3 измервания в MongoDB:
+Най-лесно се вижда през API-то. Последните 3 измервания на принтер 14, най-новото е първо:
+
+```
+GET http://localhost:8000/printers/14/telemetry?limit=3
+```
+
+- Без `limit` връща последните 50, най-много може 100.
+- Ако принтерът съществува, но още не е печатал, връща празен списък `[]`.
+- Ако няма такъв принтер, връща 404. За това API-то първо проверява в PostgreSQL, после чете от MongoDB.
+
+Последните 3 измервания от всички принтери, направо от MongoDB:
 
 ```powershell
 docker compose exec mongo mongosh "mongodb://printfarm:printfarm@localhost:27017/printfarm?authSource=admin" --quiet --eval "db.telemetry.find().sort({ts: -1}).limit(3)"
 ```
+
+## Статистика
+
+`GET http://localhost:8000/stats` показва състоянието в момента. Например:
+
+```json
+{
+  "printers_total": 3,
+  "printers_busy_percent": 33,
+  "printers": {"idle": 1, "printing": 1, "error": 1, "offline": 0},
+  "jobs_total": 4,
+  "jobs": {"queued": 1, "assigned": 0, "printing": 0, "completed": 2, "failed": 1, "cancelled": 0}
+}
+```
+
+- `printers_busy_percent` е каква част от **всички** принтери печата сега, включително тези в
+  `error` и `offline`. Тук печата 1 от 3, затова е 33.
+- Принтер с `assigned` задача още не печата, затова не се брои за зает.
+- В `failed` влизат само задачите, които са се провалили окончателно, след 3-тия опит. Задача,
+  която чака нов опит, е в `queued`.
+
+Всичко се брои от PostgreSQL при всяка заявка. Нищо не се записва.
 
 ## Кога един принтер е свободен
 
@@ -218,4 +279,7 @@ $env:SIMULATOR_FAILURE_RATE = "1"
 | `consumer/runner.py` | Чете двете опашки и подава всяко съобщение за запис |
 | `consumer/events.py` | `save_event()` записва новините в PostgreSQL |
 | `consumer/telemetry.py` | `save_telemetry()` записва измерванията в MongoDB |
+| `app/seed.py` | Демо данните: 5 принтера и 20 задачи |
+| `app/api/stats.py` | Брои принтерите и задачите по статус |
 | `app/db/mongo.py` | Връзката с MongoDB |
+| `app/api/printers.py` | Принтерите, и `get_telemetry()`, която чете измерванията от MongoDB |
