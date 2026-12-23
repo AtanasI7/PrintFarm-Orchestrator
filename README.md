@@ -109,6 +109,17 @@ Run only the API on your machine (the databases can still run in Docker):
 uvicorn app.main:app --reload
 ```
 
+## Manual and automatic dispatch
+
+| Endpoint | What it does |
+|---|---|
+| `POST /dispatch` | One round by hand: gives queued jobs to free printers |
+| `POST /dispatch/auto/start` | Turns the automatic dispatch on: a round every 2 seconds |
+| `POST /dispatch/auto/stop` | Turns it off. Prints that have started continue |
+| `GET /dispatch/auto` | Is it on or off? |
+
+The automatic dispatch is off when the API starts. The manual one always works.
+
 ## Run the simulated printers
 
 The simulator is a separate program that plays the printers. Give it the ids of the printers,

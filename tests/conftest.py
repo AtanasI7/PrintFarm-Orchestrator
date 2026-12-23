@@ -23,6 +23,7 @@ TEST_URL = MAIN_URL.set(database=f"{MAIN_URL.database}_test")
 settings.postgres_dsn = TEST_URL.render_as_string(hide_password=False)
 os.environ["POSTGRES_DSN"] = settings.postgres_dsn  # for the alembic command below
 settings.mongo_db = f"{settings.mongo_db}_test"
+settings.auto_dispatch_seconds = 0.05  # do not make the tests wait
 settings.queue_prefix = "test."  # the same for RabbitMQ: test.printer.1, not printer.1
 
 from app.db.mongo import client as mongo_client  # noqa: E402
@@ -82,6 +83,7 @@ def running_client(test_database: None) -> Iterator[TestClient]:
 @pytest.fixture
 def client(running_client: TestClient) -> TestClient:
     """What the tests use: an API client that starts with empty databases and no queues."""
+    app.state.auto_dispatch = False
     running_client.portal.call(empty_tables)
     running_client.portal.call(delete_queues)
     return running_client
