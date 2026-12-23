@@ -23,7 +23,7 @@
 | Програма | Какво прави | Чете от | Пише в |
 |---|---|---|---|
 | API | Приема задачи и ги разпределя | PostgreSQL | PostgreSQL, `printer.<id>` |
-| Симулатор | Играе принтерите | `printer.<id>` | `printer.events` |
+| Симулатор | Играе принтерите | `printer.<id>` | `printer.events`, `printer.telemetry` |
 | Consumer | Записва какво се е случило | `printer.events` | PostgreSQL |
 
 ## Как се пуска
@@ -84,6 +84,7 @@ http://localhost:15672, **Queues and Streams**:
 |---|---|---|
 | `printer.14` | Ready 0, Unacked 1 | 0 и 0 |
 | `printer.events` | почти винаги 0 | 0 |
+| `printer.telemetry` | Ready расте | остава, още никой не я чете |
 
 **Защо `printer.14` има Unacked 1?** Принтерът потвърждава чак когато свърши. Ако симулаторът
 спре по средата, RabbitMQ връща съобщението в опашката и печатът започва отначало.
@@ -93,6 +94,22 @@ http://localhost:15672, **Queues and Streams**:
 пак, той прочита всичко натрупано.
 
 **Защо Get Messages не показва нищо?** Показва само съобщенията в Ready.
+
+## Телеметрия
+
+Докато печата, принтерът праща и измервания на около 2 секунди в отделна опашка, `printer.telemetry`:
+
+```json
+{"printer_id": 14, "job_id": 7, "ts": "2026-12-23T11:20:04Z", "nozzle_temp": 214.6, "bed_temp": 60.2, "progress": 12}
+```
+
+| | Новина (`printer.events`) | Измерване (`printer.telemetry`) |
+|---|---|---|
+| Кога | Когато нещо се случи | На около 2 секунди |
+| Колко са за един печат | До 5 | Десетки или стотици |
+| Променя ли задачата | Да | Не, само се пази за история и графики |
+
+Опашките са две, за да не чака важна новина като `completed` зад стотици измервания.
 
 ## Кога един принтер е свободен
 
@@ -142,6 +159,6 @@ $env:SIMULATOR_FAILURE_RATE = "1"
 |---|---|
 | `app/services/dispatch_round.py` | Разпределя задачите и ги праща |
 | `app/messaging/commands.py` | Съобщенията от API-то към принтерите |
-| `app/messaging/events.py` | Новините от принтерите |
+| `app/messaging/events.py` | Новините и телеметрията от принтерите |
 | `simulator/printer.py` | Един симулиран принтер |
 | `consumer/events.py` | `run_consumer()` чака новини, `save_event()` ги записва |

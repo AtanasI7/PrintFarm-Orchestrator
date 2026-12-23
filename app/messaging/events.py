@@ -1,4 +1,7 @@
-"""Messages from the printers back to the API. All printers share one queue."""
+"""Messages from the printers back to us: events and telemetry.
+
+Each kind has its own queue, shared by all printers.
+"""
 
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -29,14 +32,37 @@ class PrinterEvent(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
 
+class Telemetry(BaseModel):
+    """One measurement from a printer, sent as JSON every 2 seconds during a print."""
+
+    printer_id: int
+    job_id: int
+    ts: datetime = Field(default_factory=lambda: datetime.now(UTC))  # when it was measured
+    nozzle_temp: float  # in °C, like bed_temp
+    bed_temp: float
+    progress: int  # percent
+
+
 def events_queue_name() -> str:
     return f"{settings.queue_prefix}printer.events"
 
 
+def telemetry_queue_name() -> str:
+    return f"{settings.queue_prefix}printer.telemetry"
+
+
 async def send_event(channel: AbstractChannel, event: PrinterEvent) -> None:
-    queue = await channel.declare_queue(events_queue_name(), durable=True)
+    await _send(channel, events_queue_name(), event)
+
+
+async def send_telemetry(channel: AbstractChannel, telemetry: Telemetry) -> None:
+    await _send(channel, telemetry_queue_name(), telemetry)
+
+
+async def _send(channel: AbstractChannel, queue_name: str, data: BaseModel) -> None:
+    queue = await channel.declare_queue(queue_name, durable=True)
     message = Message(
-        event.model_dump_json().encode(),
+        data.model_dump_json().encode(),
         content_type="application/json",
         delivery_mode=DeliveryMode.PERSISTENT,
     )

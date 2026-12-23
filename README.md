@@ -124,6 +124,9 @@ one minute of the job takes one second. Press `Ctrl+C` to stop; an unfinished jo
 While it prints, each printer reports to the queue `printer.events`: `started`, `progress`, then
 `completed` or `failed`. About 1 of 10 prints fails, on purpose.
 
+Every 2 seconds it also sends telemetry (nozzle and bed temperature, progress) to the queue
+`printer.telemetry`.
+
 ## Run the consumer
 
 The consumer is a separate program too. It reads the queue `printer.events` and updates the job and
