@@ -121,6 +121,11 @@ uvicorn app.main:app --reload
 
 The automatic dispatch is off when the API starts. The manual one always works.
 
+## Printer telemetry
+
+`GET /printers/{id}/telemetry` returns the latest measurements of one printer from MongoDB, the
+newest first. `?limit=10` sets how many (50 by default, at most 100).
+
 ## Run the simulated printers
 
 The simulator is a separate program that plays the printers. Give it the ids of the printers,
@@ -163,6 +168,11 @@ Only one consumer should run at a time, so that the events are saved in the righ
 docker compose stop consumer
 python -m consumer
 ```
+
+## Known limitations
+
+- The filament of a printer (`filament_remaining_g`) does not go down after a print yet. The
+  dispatcher only checks that it is enough for the job. Change it by hand with `PATCH /printers/{id}`.
 
 ## Built with AI assistance
 

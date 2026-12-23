@@ -5,7 +5,8 @@ from pymongo import AsyncMongoClient
 from app.config import settings
 
 # One client per program. Like the PostgreSQL engine, it connects on the first query.
-client = AsyncMongoClient(settings.mongo_url)
+# tz_aware: times come back marked as UTC, the same way as from PostgreSQL.
+client = AsyncMongoClient(settings.mongo_url, tz_aware=True)
 
 # A collection is like a table, but without fixed columns: each document is like a JSON object.
 # MongoDB creates the database and the collection by itself, on the first insert.

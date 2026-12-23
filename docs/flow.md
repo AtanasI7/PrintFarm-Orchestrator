@@ -23,7 +23,7 @@ MongoDB <- [ consumer ] <------ "започнах", "50%", "готово" ---- �
 
 | Програма | Какво прави | Чете от | Пише в |
 |---|---|---|---|
-| API | Приема задачи и ги разпределя | PostgreSQL | PostgreSQL, `printer.<id>` |
+| API | Приема задачи и ги разпределя, показва телеметрията | PostgreSQL, MongoDB | PostgreSQL, `printer.<id>` |
 | Симулатор | Играе принтерите | `printer.<id>` | `printer.events`, `printer.telemetry` |
 | Consumer | Записва какво се е случило | `printer.events`, `printer.telemetry` | PostgreSQL, MongoDB |
 
@@ -151,7 +151,17 @@ http://localhost:15672, **Queues and Streams**:
 Опашките са две, за да не чака важна новина като `completed` зад стотици измервания.
 Consumer-ът чете двете опашки едновременно. За измерванията не пише нищо в лога.
 
-Последните 3 измервания в MongoDB:
+Най-лесно се вижда през API-то. Последните 3 измервания на принтер 14, най-новото е първо:
+
+```
+GET http://localhost:8000/printers/14/telemetry?limit=3
+```
+
+- Без `limit` връща последните 50, най-много може 100.
+- Ако принтерът съществува, но още не е печатал, връща празен списък `[]`.
+- Ако няма такъв принтер, връща 404. За това API-то първо проверява в PostgreSQL, после чете от MongoDB.
+
+Последните 3 измервания от всички принтери, направо от MongoDB:
 
 ```powershell
 docker compose exec mongo mongosh "mongodb://printfarm:printfarm@localhost:27017/printfarm?authSource=admin" --quiet --eval "db.telemetry.find().sort({ts: -1}).limit(3)"
@@ -219,3 +229,4 @@ $env:SIMULATOR_FAILURE_RATE = "1"
 | `consumer/events.py` | `save_event()` записва новините в PostgreSQL |
 | `consumer/telemetry.py` | `save_telemetry()` записва измерванията в MongoDB |
 | `app/db/mongo.py` | Връзката с MongoDB |
+| `app/api/printers.py` | Принтерите, и `get_telemetry()`, която чете измерванията от MongoDB |
