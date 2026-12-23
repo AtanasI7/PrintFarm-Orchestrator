@@ -67,6 +67,33 @@ $env:SIMULATOR_SECONDS_PER_MINUTE = "5"
 След промяна в кода на симулатора го спри и пусни пак. За промяна в API-то или consumer-а трябва
 `docker compose up --build -d`, защото Docker работи с копие на кода.
 
+## Демонстрация с готови данни
+
+1. Добави 5 принтера и 20 чакащи задачи. Скриптът само добавя: нищо твое не се променя и не се
+   трие, а второ пускане не добавя нищо.
+
+   ```powershell
+   .venv\Scripts\python -m app.seed
+   ```
+
+2. Накрая той показва командата за симулатора с `id`-тата на **всички** принтери. Пусни я в отделен
+   терминал, например:
+
+   ```powershell
+   .venv\Scripts\python -m simulator 1 2 3 4 5
+   ```
+
+3. Включи автоматичното разпределяне с `POST /dispatch/auto/start`.
+4. Гледай как `queued` намалява, а `completed` расте: http://localhost:8000/stats
+
+Задачите са от 10 до 60 минути, тоест от 10 до 60 секунди. Ако печат се провали, принтерът остава в
+`error` и трябва да го върнеш с `PATCH`. За ABS принтерът е само един и докато е в `error`, тези
+задачи чакат. За демонстрация без провали, преди да пуснеш симулатора:
+
+```powershell
+$env:SIMULATOR_FAILURE_RATE = "0"
+```
+
 ## Полезни команди
 
 | Команда | Какво прави |
@@ -76,6 +103,7 @@ $env:SIMULATOR_SECONDS_PER_MINUTE = "5"
 | `docker compose logs -f api` | Логовете на API-то на живо |
 | `docker compose logs -f api consumer` | Двете заедно |
 | `docker compose logs -f --tail 0 api consumer` | Двете заедно, само новите редове |
+| `.venv\Scripts\python -m app.seed` | Добавя 5 принтера и 20 задачи за демонстрация |
 | `.venv\Scripts\python -m simulator 1 2 3` | Симулатор за принтери 1, 2 и 3 |
 | `.venv\Scripts\python -m simulator (1..5)` | Симулатор за принтери от 1 до 5 (само в PowerShell) |
 
@@ -251,6 +279,7 @@ $env:SIMULATOR_FAILURE_RATE = "1"
 | `consumer/runner.py` | Чете двете опашки и подава всяко съобщение за запис |
 | `consumer/events.py` | `save_event()` записва новините в PostgreSQL |
 | `consumer/telemetry.py` | `save_telemetry()` записва измерванията в MongoDB |
+| `app/seed.py` | Демо данните: 5 принтера и 20 задачи |
 | `app/api/stats.py` | Брои принтерите и задачите по статус |
 | `app/db/mongo.py` | Връзката с MongoDB |
 | `app/api/printers.py` | Принтерите, и `get_telemetry()`, която чете измерванията от MongoDB |

@@ -110,6 +110,18 @@ Run only the API on your machine (the databases can still run in Docker):
 uvicorn app.main:app --reload
 ```
 
+## Demo data
+
+Adds 5 printers and 20 queued jobs, in the activated `.venv`, with `postgres` running in Docker:
+
+```powershell
+python -m app.seed
+```
+
+It never changes or deletes your data, and a second run adds nothing. At the end it prints the
+command that starts the simulator for all printers. Then turn on the automatic dispatch with
+`POST /dispatch/auto/start` and follow the progress in http://localhost:8000/stats.
+
 ## Manual and automatic dispatch
 
 | Endpoint | What it does |
