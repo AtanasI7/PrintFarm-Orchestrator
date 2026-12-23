@@ -9,7 +9,7 @@ jobs:
   lint-and-test:
     runs-on: ubuntu-latest
 
-    # Temporary PostgreSQL and RabbitMQ for the tests, with the default logins from app/config.py.
+    # Temporary PostgreSQL, MongoDB and RabbitMQ for the tests, with the default logins from app/config.py.
     services:
       postgres:
         image: postgres:17
@@ -21,6 +21,19 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U printfarm"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      mongo:
+        image: mongo:8
+        env:
+          MONGO_INITDB_ROOT_USERNAME: printfarm
+          MONGO_INITDB_ROOT_PASSWORD: printfarm
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1})'"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10

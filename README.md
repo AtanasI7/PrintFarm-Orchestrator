@@ -12,6 +12,7 @@ and tracks their state and telemetry.
 | Service    | What it does                               | URL / port                     |
 |------------|--------------------------------------------|--------------------------------|
 | `api`      | FastAPI application                        | http://localhost:8000/docs     |
+| `consumer` | Saves the events and telemetry from the printers | no port                  |
 | `postgres` | SQL database: printers and print jobs      | `localhost:5432`               |
 | `mongo`    | NoSQL database: printer telemetry          | `localhost:27017`              |
 | `rabbitmq` | Message broker between dispatcher and printers | http://localhost:15672 (UI) |
@@ -55,7 +56,7 @@ Requires Docker Desktop to be running.
 |---|---|
 | `docker compose up --build -d` | Start everything (rebuilds the API image after code changes) |
 | `docker compose ps` | Show the status of the services |
-| `docker compose logs -f api` | Follow the logs of one service (`Ctrl+C` to exit) |
+| `docker compose logs -f api` | Follow the logs of one service, for example `api` or `consumer` (`Ctrl+C` to exit) |
 | `docker compose down` | Stop everything. Data in the databases is kept |
 | `docker compose down -v` | Stop everything **and delete all data** (volumes) |
 
@@ -93,11 +94,11 @@ py -3.13 -m venv .venv
 pip install -r requirements-dev.txt
 ```
 
-Run the checks (the same ones CI runs on GitHub). The tests need PostgreSQL and RabbitMQ, so start them first.
-They use a separate database, `printfarm_test`, and never touch your data:
+Run the checks (the same ones CI runs on GitHub). The tests need PostgreSQL, MongoDB and RabbitMQ, so start them first.
+They use separate databases, both named `printfarm_test`, and never touch your data:
 
 ```powershell
-docker compose up -d postgres rabbitmq
+docker compose up -d postgres mongo rabbitmq
 ruff check .
 ruff format --check .
 pytest
@@ -108,6 +109,17 @@ Run only the API on your machine (the databases can still run in Docker):
 ```powershell
 uvicorn app.main:app --reload
 ```
+
+## Manual and automatic dispatch
+
+| Endpoint | What it does |
+|---|---|
+| `POST /dispatch` | One round by hand: gives queued jobs to free printers |
+| `POST /dispatch/auto/start` | Turns the automatic dispatch on: a round every 2 seconds |
+| `POST /dispatch/auto/stop` | Turns it off. Prints that have started continue |
+| `GET /dispatch/auto` | Is it on or off? |
+
+The automatic dispatch is off when the API starts. The manual one always works.
 
 ## Run the simulated printers
 
@@ -123,6 +135,34 @@ one minute of the job takes one second. Press `Ctrl+C` to stop; an unfinished jo
 
 While it prints, each printer reports to the queue `printer.events`: `started`, `progress`, then
 `completed` or `failed`. About 1 of 10 prints fails, on purpose.
+
+Every 2 seconds it also sends telemetry (nozzle and bed temperature, progress) to the queue
+`printer.telemetry`.
+
+## The consumer
+
+The consumer is a separate program too. `docker compose up` starts it together with the API.
+It reads `printer.events` and updates the job and its printer in PostgreSQL. It also reads
+`printer.telemetry` and saves every measurement in the MongoDB collection `telemetry`.
+See what it does with `docker compose logs -f consumer`.
+
+| Event | Job | Printer |
+|---|---|---|
+| `started` | `printing`, sets `started_at`, `attempts` + 1 | `printing` |
+| `progress` | no change | no change |
+| `completed` | `completed`, sets `finished_at` | `idle`, free for the next job |
+| `failed` | back to `queued`; after 3 attempts `failed`, sets `finished_at` | `error`, until you set it back to `idle` with `PATCH /printers/{id}` |
+
+The next `POST /dispatch` gives a job from the queue to a free printer again.
+Events can wait: if the consumer is stopped, they stay in the queue and it reads them on the next start.
+
+To run it on your machine instead, for example while you change its code, stop the one in Docker first.
+Only one consumer should run at a time, so that the events are saved in the right order:
+
+```powershell
+docker compose stop consumer
+python -m consumer
+```
 
 ## Built with AI assistance
 

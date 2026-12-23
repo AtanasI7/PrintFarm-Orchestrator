@@ -51,17 +51,25 @@ services:
     build: .                      # образ от нашия Dockerfile, не от Docker Hub
     ports:
       - "8000:8000"
-    environment:                  # заместват стойностите по подразбиране в app/config.py
+    environment: &app_environment # заместват стойностите в app/config.py; "&" дава име на този блок
       POSTGRES_DSN: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       MONGO_URL: mongodb://${MONGO_INITDB_ROOT_USERNAME}:${MONGO_INITDB_ROOT_PASSWORD}@mongo:27017
       RABBITMQ_URL: amqp://${RABBITMQ_DEFAULT_USER}:${RABBITMQ_DEFAULT_PASS}@rabbitmq:5672/
-    depends_on:                   # api тръгва чак когато и трите са "healthy"
+    depends_on: &app_depends_on   # тръгва чак когато и трите са "healthy"
       postgres:
         condition: service_healthy
       mongo:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
+
+  consumer:                       # чете новините и телеметрията от принтерите
+    build: .                      # същият Dockerfile като на api
+    command: python -m consumer   # но пуска друга програма вместо uvicorn
+    environment: *app_environment # "*" = същият блок като при api
+    depends_on: *app_depends_on
+    restart: on-failure           # ако спре с грешка (напр. базата падне), Docker го пуска пак
+    init: true                    # за да спира веднага при docker compose down
 
 volumes:                          # най-отдолу
   postgres_data:

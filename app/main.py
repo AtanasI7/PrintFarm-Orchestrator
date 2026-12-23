@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated
@@ -11,6 +12,10 @@ from app.api import dispatch, print_jobs, printers
 from app.config import settings
 from app.db.postgres import get_session
 from app.messaging.rabbitmq import RabbitDep, connect_rabbitmq
+from app.services.auto_dispatch import run_auto_dispatch
+
+# Show our own INFO messages too, next to those of uvicorn.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(message)s")
 
 
 @asynccontextmanager
@@ -18,7 +23,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Before yield: runs once when the API starts. After yield: once when it stops."""
     async with await connect_rabbitmq() as connection:  # closes the connection at the end
         app.state.rabbitmq = connection
+        app.state.auto_dispatch = False  # off until POST /dispatch/auto/start
+        auto_dispatch = asyncio.create_task(run_auto_dispatch(app))
         yield
+        auto_dispatch.cancel()
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
