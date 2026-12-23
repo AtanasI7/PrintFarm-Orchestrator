@@ -13,6 +13,8 @@ from app.models import JobStatus, Printer, PrinterStatus, PrintJob
 
 logger = logging.getLogger(__name__)
 
+MAX_ATTEMPTS = 3
+
 
 async def save_event(session: AsyncSession, event: PrinterEvent) -> None:
     """Change the job and its printer. Safe to call again with the same event."""
@@ -30,6 +32,9 @@ async def save_event(session: AsyncSession, event: PrinterEvent) -> None:
 
     match event.type:
         case EventType.STARTED:
+            # A print can start again after a lost connection. That is still the same attempt.
+            if job.status == JobStatus.ASSIGNED:
+                job.attempts += 1
             job.status = JobStatus.PRINTING
             job.started_at = event.created_at
             new_printer_status = PrinterStatus.PRINTING
@@ -40,15 +45,29 @@ async def save_event(session: AsyncSession, event: PrinterEvent) -> None:
             job.finished_at = event.created_at
             new_printer_status = PrinterStatus.IDLE
         case EventType.FAILED:
-            job.status = JobStatus.FAILED
-            job.finished_at = event.created_at
+            if job.attempts < MAX_ATTEMPTS:  # back to the queue, for the next /dispatch
+                job.status = JobStatus.QUEUED
+                job.printer_id = None
+                job.assigned_at = None
+                job.started_at = None
+            else:
+                job.status = JobStatus.FAILED
+                job.finished_at = event.created_at
             new_printer_status = PrinterStatus.ERROR  # until someone "repairs" it
 
     # If someone set the printer to offline during the print, it stays offline.
     if printer.status != PrinterStatus.OFFLINE:
         printer.status = new_printer_status
     await session.commit()
-    logger.info("Job %s: %s on printer %s", job.id, job.status, printer.id)
+    logger.info(
+        "Job %s: %s on printer %s (attempt %s of %s), now it is %s",
+        job.id,
+        event.type,
+        printer.id,
+        job.attempts,
+        MAX_ATTEMPTS,
+        job.status,
+    )
 
 
 async def run_consumer(rabbitmq: AbstractRobustConnection) -> None:

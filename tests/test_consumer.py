@@ -79,16 +79,51 @@ def test_completed_job_frees_the_printer(client, assigned_job):
     assert client.post("/dispatch").json()["assigned"] == [{"job_id": 2, "printer_id": 1}]
 
 
-def test_failed_job_stops_the_printer_until_it_is_repaired(client, assigned_job):
+def test_failed_job_goes_back_to_the_queue(client, assigned_job):
     consume(client, event("started", minute=1), event("failed", minute=3))
 
-    assert get_statuses(client) == ("failed", "error")
-    assert client.get("/jobs/1").json()["finished_at"] is not None
+    assert get_statuses(client) == ("queued", "error")
+    job = client.get("/jobs/1").json()
+    assert job["attempts"] == 1
+    for field in ("printer_id", "assigned_at", "started_at", "finished_at"):
+        assert job[field] is None
 
-    client.post("/jobs", json=JOB)
+
+def test_printer_gets_no_jobs_until_it_is_repaired(client, assigned_job):
+    consume(client, event("started"), event("failed"))
+
     assert client.post("/dispatch").json()["assigned"] == []
     client.patch("/printers/1", json={"status": "idle"})
-    assert client.post("/dispatch").json()["assigned"] == [{"job_id": 2, "printer_id": 1}]
+    assert client.post("/dispatch").json()["assigned"] == [{"job_id": 1, "printer_id": 1}]
+
+
+def test_job_fails_for_good_after_three_attempts(client, assigned_job):
+    for attempt in (1, 2, 3):
+        consume(client, event("started"), event("failed"))
+        assert client.get("/jobs/1").json()["attempts"] == attempt
+        client.patch("/printers/1", json={"status": "idle"})
+        client.post("/dispatch")  # after the third attempt there is nothing to dispatch
+
+    job = client.get("/jobs/1").json()
+    assert job["status"] == "failed"
+    assert job["finished_at"] is not None
+
+
+def test_job_can_succeed_on_the_second_attempt(client, assigned_job):
+    consume(client, event("started"), event("failed"))
+    client.patch("/printers/1", json={"status": "idle"})
+    client.post("/dispatch")
+
+    consume(client, event("started"), event("completed"))
+
+    assert get_statuses(client) == ("completed", "idle")
+    assert client.get("/jobs/1").json()["attempts"] == 2
+
+
+def test_print_that_starts_again_is_the_same_attempt(client, assigned_job):
+    consume(client, event("started", minute=1), event("started", minute=4))
+
+    assert client.get("/jobs/1").json()["attempts"] == 1
 
 
 def test_same_events_again_change_nothing(client, assigned_job):

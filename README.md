@@ -135,11 +135,12 @@ python -m consumer
 
 | Event | Job | Printer |
 |---|---|---|
-| `started` | `printing`, sets `started_at` | `printing` |
+| `started` | `printing`, sets `started_at`, `attempts` + 1 | `printing` |
 | `progress` | no change | no change |
 | `completed` | `completed`, sets `finished_at` | `idle`, free for the next job |
-| `failed` | `failed`, sets `finished_at` | `error`, until you set it back to `idle` with `PATCH /printers/{id}` |
+| `failed` | back to `queued`; after 3 attempts `failed`, sets `finished_at` | `error`, until you set it back to `idle` with `PATCH /printers/{id}` |
 
+The next `POST /dispatch` gives a job from the queue to a free printer again.
 Events can wait: if the consumer is stopped, they stay in the queue and it reads them on the next start.
 
 ## Built with AI assistance
