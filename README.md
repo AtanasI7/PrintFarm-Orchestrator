@@ -121,6 +121,11 @@ uvicorn app.main:app --reload
 
 The automatic dispatch is off when the API starts. The manual one always works.
 
+## Statistics
+
+`GET /stats` counts the printers and the jobs by status at this moment, and shows what percent of
+all printers are printing. A job counts as `failed` only after its third failed attempt.
+
 ## Printer telemetry
 
 `GET /printers/{id}/telemetry` returns the latest measurements of one printer from MongoDB, the

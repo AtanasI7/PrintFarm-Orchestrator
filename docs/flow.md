@@ -2,6 +2,7 @@
 
 Този файл е за припомняне: какво се пуска, какво се вижда на екрана и защо.
 Как точно `/dispatch` избира принтер е описано отделно в [dispatch.md](dispatch.md).
+Кратък вариант само с това, което се вижда в логовете: [flow-short.md](flow-short.md).
 
 ## Накратко
 
@@ -23,7 +24,7 @@ MongoDB <- [ consumer ] <------ "започнах", "50%", "готово" ---- �
 
 | Програма | Какво прави | Чете от | Пише в |
 |---|---|---|---|
-| API | Приема задачи и ги разпределя, показва телеметрията | PostgreSQL, MongoDB | PostgreSQL, `printer.<id>` |
+| API | Приема задачи и ги разпределя, показва телеметрията и статистиката | PostgreSQL, MongoDB | PostgreSQL, `printer.<id>` |
 | Симулатор | Играе принтерите | `printer.<id>` | `printer.events`, `printer.telemetry` |
 | Consumer | Записва какво се е случило | `printer.events`, `printer.telemetry` | PostgreSQL, MongoDB |
 
@@ -167,6 +168,28 @@ GET http://localhost:8000/printers/14/telemetry?limit=3
 docker compose exec mongo mongosh "mongodb://printfarm:printfarm@localhost:27017/printfarm?authSource=admin" --quiet --eval "db.telemetry.find().sort({ts: -1}).limit(3)"
 ```
 
+## Статистика
+
+`GET http://localhost:8000/stats` показва състоянието в момента. Например:
+
+```json
+{
+  "printers_total": 3,
+  "printers_busy_percent": 33,
+  "printers": {"idle": 1, "printing": 1, "error": 1, "offline": 0},
+  "jobs_total": 4,
+  "jobs": {"queued": 1, "assigned": 0, "printing": 0, "completed": 2, "failed": 1, "cancelled": 0}
+}
+```
+
+- `printers_busy_percent` е каква част от **всички** принтери печата сега, включително тези в
+  `error` и `offline`. Тук печата 1 от 3, затова е 33.
+- Принтер с `assigned` задача още не печата, затова не се брои за зает.
+- В `failed` влизат само задачите, които са се провалили окончателно, след 3-тия опит. Задача,
+  която чака нов опит, е в `queued`.
+
+Всичко се брои от PostgreSQL при всяка заявка. Нищо не се записва.
+
 ## Кога един принтер е свободен
 
 `/dispatch` гледа само PostgreSQL. Трябва да са изпълнени и двете условия:
@@ -228,5 +251,6 @@ $env:SIMULATOR_FAILURE_RATE = "1"
 | `consumer/runner.py` | Чете двете опашки и подава всяко съобщение за запис |
 | `consumer/events.py` | `save_event()` записва новините в PostgreSQL |
 | `consumer/telemetry.py` | `save_telemetry()` записва измерванията в MongoDB |
+| `app/api/stats.py` | Брои принтерите и задачите по статус |
 | `app/db/mongo.py` | Връзката с MongoDB |
 | `app/api/printers.py` | Принтерите, и `get_telemetry()`, която чете измерванията от MongoDB |
